@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AEO Smart Room Control</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #eef2f7;
+      --panel: #ffffff;
+      --line: #d5deea;
+      --text: #162033;
+      --muted: #607089;
+      --accent: #2c6bed;
+      --accent-2: #0b9b74;
+      --warn: #c1651a;
+      --danger: #c53b3b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .page {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 24px;
+      display: grid;
+      gap: 20px;
+    }
+    .header, .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      box-shadow: 0 6px 16px rgba(20, 31, 50, 0.05);
+    }
+    .header {
+      padding: 20px 22px;
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: flex-end;
+      flex-wrap: wrap;
+    }
+    .header h1 {
+      margin: 0 0 6px;
+      font-size: 28px;
+      line-height: 1.2;
+    }
+    .subtle { color: var(--muted); font-size: 14px; }
+    .status-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .pill {
+      padding: 7px 10px;
+      border-radius: 999px;
+      font-size: 13px;
+      border: 1px solid var(--line);
+      background: #f7f9fc;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 340px minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+    .panel { padding: 18px; }
+    .panel h2 {
+      margin: 0 0 14px;
+      font-size: 18px;
+    }
+    .controls {
+      display: grid;
+      gap: 12px;
+    }
+    .field {
+      display: grid;
+      gap: 6px;
+    }
+    .field label {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    input, select, button {
+      width: 100%;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      font: inherit;
+    }
+    input, select {
+      padding: 10px 12px;
+      background: #fff;
+      color: var(--text);
+    }
+    button {
+      padding: 11px 12px;
+      background: #fff;
+      color: var(--text);
+      cursor: pointer;
+    }
+    button.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .button-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .main-grid {
+      display: grid;
+      gap: 20px;
+    }
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .metric-card {
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fbfcfe;
+      min-height: 100px;
+    }
+    .metric-card .label {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+    .metric-card .value {
+      font-size: 24px;
+      font-weight: 600;
+    }
+    .metric-card .detail {
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .room-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+    }
+    .room-card {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 14px;
+      background: #fcfdff;
+    }
+    .room-title {
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 10px;
+    }
+    .room-stats {
+      display: grid;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .charts {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 20px;
+    }
+    .chart-panel {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 14px;
+      background: #fcfdff;
+    }
+    .chart-header {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    svg {
+      width: 100%;
+      height: 260px;
+      display: block;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 9px 8px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+    }
+    th { color: var(--muted); font-weight: 600; }
+    .legend {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 10px;
+    }
+    .legend span::before {
+      content: "";
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+    .legend .actual::before { background: var(--accent); }
+    .legend .heuristic::before { background: var(--warn); }
+    .legend .torch::before { background: var(--accent-2); }
+    @media (max-width: 1180px) {
+      .layout, .charts { grid-template-columns: 1fr; }
+      .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 760px) {
+      .page { padding: 14px; }
+      .metrics-grid { grid-template-columns: 1fr; }
+      .button-row { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <section class="header">
+      <div>
+        <h1>Smart Room Control with AEO</h1>
+        <div class="subtle">Summary-first orchestration, baseline comparisons, and privacy/data-minimization evaluation in one small demo.</div>
+      </div>
+      <div class="status-row">
+        <div class="pill">Run: <strong id="run-id">{{ latest_run_id or "none" }}</strong></div>
+        <div class="pill">Status: <strong id="run-status">idle</strong></div>
+        <div class="pill">Simulated: <strong id="sim-minutes">0.0 min</strong></div>
+      </div>
+    </section>
+
+    <div class="layout">
+      <aside class="panel">
+        <h2>Run Controls</h2>
+        <div class="controls">
+          <div class="field">
+            <label for="room-count">Room Count</label>
+            <input id="room-count" type="number" min="5" max="10" value="{{ default_config.room_count }}" />
+          </div>
+          <div class="field">
+            <label for="duration-minutes">Duration (minutes)</label>
+            <input id="duration-minutes" type="number" min="10" max="720" value="{{ default_config.duration_minutes }}" />
+          </div>
+          <div class="field">
+            <label for="seed">Seed</label>
+            <input id="seed" type="number" min="0" value="{{ default_config.seed }}" />
+          </div>
+          <div class="field">
+            <label for="target-temp">Target Temperature (°C)</label>
+            <input id="target-temp" type="number" min="16" max="25" step="0.1" value="{{ default_config.target_temp_c }}" />
+          </div>
+          <div class="field">
+            <label for="primary-mode">Primary Dashboard Mode</label>
+            <select id="primary-mode">
+              <option value="aeo_summary" selected>AEO Summary</option>
+              <option value="raw_central">Raw Central</option>
+              <option value="fl_baseline">FL Baseline</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="privacy-epochs">Privacy Model Epochs</label>
+            <input id="privacy-epochs" type="number" min="0" max="200" value="{{ default_config.privacy_epochs }}" />
+          </div>
+          <div class="field">
+            <label for="delay-ms">Live Delay per Step (ms)</label>
+            <input id="delay-ms" type="number" min="0" max="500" value="{{ default_config.real_time_delay_ms }}" />
+          </div>
+          <div class="button-row">
+            <button id="start-btn" class="primary">Start Run</button>
+            <button id="pause-btn">Pause</button>
+            <button id="resume-btn">Resume</button>
+          </div>
+          <div class="subtle" id="control-message">Start a run to populate the live dashboard.</div>
+        </div>
+      </aside>
+
+      <main class="main-grid">
+        <section class="panel">
+          <h2>Evaluation Metrics</h2>
+          <div class="metrics-grid">
+            <div class="metric-card">
+              <div class="label">Summary Bytes / Min / Room</div>
+              <div class="value" id="metric-summary-bytes">0</div>
+              <div class="detail">AEO communication footprint</div>
+            </div>
+            <div class="metric-card">
+              <div class="label">Reduction vs Raw</div>
+              <div class="value" id="metric-vs-raw">0%</div>
+              <div class="detail">Data minimization gain</div>
+            </div>
+            <div class="metric-card">
+              <div class="label">Reduction vs FL</div>
+              <div class="value" id="metric-vs-fl">0%</div>
+              <div class="detail">Compared with full feature windows</div>
+            </div>
+            <div class="metric-card">
+              <div class="label">Comfort Error (AEO)</div>
+              <div class="value" id="metric-comfort">0</div>
+              <div class="detail">Occupied average |temp - target|</div>
+            </div>
+            <div class="metric-card">
+              <div class="label">Energy Used (AEO)</div>
+              <div class="value" id="metric-energy">0</div>
+              <div class="detail">kWh</div>
+            </div>
+            <div class="metric-card">
+              <div class="label">Privacy MSE</div>
+              <div class="value" id="metric-privacy">waiting</div>
+              <div class="detail" id="metric-privacy-detail">Heuristic / Torch attacker</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Live Room State</h2>
+          <div class="room-grid" id="room-grid"></div>
+        </section>
+
+        <section class="panel">
+          <h2>Mode Comparison</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Mode</th>
+                <th>Bytes/Min/Room</th>
+                <th>Comfort Error</th>
+                <th>Energy (kWh)</th>
+                <th>Payload Messages</th>
+                <th>FedAvg Rounds</th>
+              </tr>
+            </thead>
+            <tbody id="comparison-table"></tbody>
+          </table>
+        </section>
+
+        <section class="panel charts">
+          <div class="chart-panel">
+            <div class="chart-header">
+              <strong>Temperature Reconstruction</strong>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <select id="room-selector"></select>
+                <select id="trace-mode">
+                  <option value="aeo_summary" selected>AEO Summary Trace</option>
+                  <option value="raw_central">Raw Central Trace</option>
+                  <option value="fl_baseline">FL Baseline Trace</option>
+                </select>
+              </div>
+            </div>
+            <svg id="trace-chart" viewBox="0 0 680 260" preserveAspectRatio="none"></svg>
+            <div class="legend">
+              <span class="actual">Actual</span>
+              <span class="heuristic">Heuristic Attack</span>
+              <span class="torch">PyTorch Attack</span>
+            </div>
+          </div>
+          <div class="chart-panel">
+            <div class="chart-header">
+              <strong>Communication Cost</strong>
+              <span class="subtle">Raw vs Summary vs FL</span>
+            </div>
+            <svg id="comm-chart" viewBox="0 0 480 260" preserveAspectRatio="none"></svg>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      currentRunId: "{{ latest_run_id }}",
+      pollTimer: null,
+    };
+
+    const els = {
+      runId: document.getElementById("run-id"),
+      runStatus: document.getElementById("run-status"),
+      simMinutes: document.getElementById("sim-minutes"),
+      controlMessage: document.getElementById("control-message"),
+      roomGrid: document.getElementById("room-grid"),
+      comparisonTable: document.getElementById("comparison-table"),
+      roomSelector: document.getElementById("room-selector"),
+      traceMode: document.getElementById("trace-mode"),
+      traceChart: document.getElementById("trace-chart"),
+      commChart: document.getElementById("comm-chart"),
+      metricSummaryBytes: document.getElementById("metric-summary-bytes"),
+      metricVsRaw: document.getElementById("metric-vs-raw"),
+      metricVsFl: document.getElementById("metric-vs-fl"),
+      metricComfort: document.getElementById("metric-comfort"),
+      metricEnergy: document.getElementById("metric-energy"),
+      metricPrivacy: document.getElementById("metric-privacy"),
+      metricPrivacyDetail: document.getElementById("metric-privacy-detail"),
+    };
+
+    function payloadFromForm() {
+      return {
+        room_count: Number(document.getElementById("room-count").value),
+        duration_minutes: Number(document.getElementById("duration-minutes").value),
+        seed: Number(document.getElementById("seed").value),
+        target_temp_c: Number(document.getElementById("target-temp").value),
+        primary_mode: document.getElementById("primary-mode").value,
+        privacy_epochs: Number(document.getElementById("privacy-epochs").value),
+        real_time_delay_ms: Number(document.getElementById("delay-ms").value),
+        step_seconds: 10
+      };
+    }
+
+    async function postJson(url, payload) {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload ? JSON.stringify(payload) : null
+      });
+      if (!response.ok) {
+        const error = await response.text();
+        throw new Error(error);
+      }
+      return response.json();
+    }
+
+    async function fetchJson(url) {
+      const response = await fetch(url);
+      if (!response.ok) {
+        const error = await response.text();
+        throw new Error(error);
+      }
+      return response.json();
+    }
+
+    function formatNumber(value, digits = 2) {
+      if (value === null || value === undefined || Number.isNaN(value)) {
+        return "n/a";
+      }
+      return Number(value).toFixed(digits);
+    }
+
+    function setMessage(text) {
+      els.controlMessage.textContent = text;
+    }
+
+    function roomCard(room) {
+      return `
+        <div class="room-card">
+          <div class="room-title">${room.room_id}</div>
+          <div class="room-stats">
+            <div>Temp: <strong>${formatNumber(room.temp_c, 2)} °C</strong></div>
+            <div>Occupancy: <strong>${room.occupied ? "occupied" : "empty"}</strong></div>
+            <div>Heater: <strong>${room.heater_on ? "on" : "off"}</strong></div>
+            <div>Summary: <strong>${room.temp_state}</strong></div>
+            <div>Trend: <strong>${room.trend}</strong></div>
+          </div>
+        </div>
+      `;
+    }
+
+    function updateRoomSelector(rooms) {
+      const existing = new Set(Array.from(els.roomSelector.options).map((option) => option.value));
+      if (rooms.length === 0) return;
+      if (existing.size === 0) {
+        rooms.forEach((room) => {
+          const option = document.createElement("option");
+          option.value = room.room_id;
+          option.textContent = room.room_id;
+          els.roomSelector.appendChild(option);
+        });
+      }
+      if (!els.roomSelector.value) {
+        els.roomSelector.value = rooms[0].room_id;
+      }
+    }
+
+    function updateMetrics(metrics) {
+      const summary = metrics.mode_metrics.aeo_summary;
+      els.metricSummaryBytes.textContent = formatNumber(summary?.bytes_per_minute_per_room, 1);
+      els.metricVsRaw.textContent = metrics.comparison?.summary_vs_raw_reduction_pct !== null && metrics.comparison?.summary_vs_raw_reduction_pct !== undefined
+        ? `${formatNumber(metrics.comparison.summary_vs_raw_reduction_pct, 1)}%`
+        : "n/a";
+      els.metricVsFl.textContent = metrics.comparison?.summary_vs_fl_reduction_pct !== null && metrics.comparison?.summary_vs_fl_reduction_pct !== undefined
+        ? `${formatNumber(metrics.comparison.summary_vs_fl_reduction_pct, 1)}%`
+        : "n/a";
+      els.metricComfort.textContent = formatNumber(summary?.comfort_error_c, 3);
+      els.metricEnergy.textContent = formatNumber(summary?.energy_kwh, 3);
+
+      const privacy = metrics.privacy.aeo_summary;
+      if (privacy?.heuristic_mse === null || privacy?.heuristic_mse === undefined) {
+        els.metricPrivacy.textContent = "waiting";
+        els.metricPrivacyDetail.textContent = privacy?.note || "Privacy evaluation runs after the simulation.";
+      } else {
+        els.metricPrivacy.textContent = `${formatNumber(privacy.heuristic_mse, 4)} / ${privacy.torch_mse === null || privacy.torch_mse === undefined ? "n/a" : formatNumber(privacy.torch_mse, 4)}`;
+        els.metricPrivacyDetail.textContent = "Heuristic MSE / PyTorch MSE";
+      }
+    }
+
+    function updateComparisonTable(metrics) {
+      const order = ["raw_central", "aeo_summary", "fl_baseline"];
+      const labels = {
+        raw_central: "Raw Central",
+        aeo_summary: "AEO Summary",
+        fl_baseline: "FL Baseline"
+      };
+      els.comparisonTable.innerHTML = order.map((key) => {
+        const metric = metrics.mode_metrics[key];
+        return `
+          <tr>
+            <td>${labels[key]}</td>
+            <td>${formatNumber(metric?.bytes_per_minute_per_room, 2)}</td>
+            <td>${formatNumber(metric?.comfort_error_c, 3)}</td>
+            <td>${formatNumber(metric?.energy_kwh, 3)}</td>
+            <td>${metric?.payload_messages ?? 0}</td>
+            <td>${metric?.fedavg_rounds ?? 0}</td>
+          </tr>
+        `;
+      }).join("");
+      renderCommunicationChart(metrics.mode_metrics);
+    }
+
+    function polyline(points, stroke) {
+      return `<polyline fill="none" stroke="${stroke}" stroke-width="2.5" points="${points}" />`;
+    }
+
+    function renderTraceChart(points) {
+      const svg = els.traceChart;
+      if (!points || points.length === 0) {
+        svg.innerHTML = "";
+        return;
+      }
+      const width = 680;
+      const height = 260;
+      const padding = 24;
+      const allValues = [];
+      points.forEach((point) => {
+        allValues.push(point.actual_temp_c);
+        if (point.heuristic_temp_c !== null) allValues.push(point.heuristic_temp_c);
+        if (point.torch_temp_c !== null) allValues.push(point.torch_temp_c);
+      });
+      const minY = Math.min(...allValues) - 0.3;
+      const maxY = Math.max(...allValues) + 0.3;
+      const span = Math.max(maxY - minY, 1);
+      const scaleX = (index) => padding + (index / Math.max(points.length - 1, 1)) * (width - padding * 2);
+      const scaleY = (value) => height - padding - ((value - minY) / span) * (height - padding * 2);
+
+      const toPoints = (seriesKey) => points
+        .filter((point) => point[seriesKey] !== null && point[seriesKey] !== undefined)
+        .map((point, index) => `${scaleX(index)},${scaleY(point[seriesKey])}`)
+        .join(" ");
+
+      const gridLines = [0, 0.25, 0.5, 0.75, 1].map((fraction) => {
+        const y = padding + fraction * (height - padding * 2);
+        return `<line x1="${padding}" y1="${y}" x2="${width - padding}" y2="${y}" stroke="#e5ebf4" stroke-width="1" />`;
+      }).join("");
+
+      svg.innerHTML = `
+        ${gridLines}
+        <line x1="${padding}" y1="${height - padding}" x2="${width - padding}" y2="${height - padding}" stroke="#b7c4d8" stroke-width="1" />
+        <line x1="${padding}" y1="${padding}" x2="${padding}" y2="${height - padding}" stroke="#b7c4d8" stroke-width="1" />
+        ${polyline(toPoints("actual_temp_c"), "#2c6bed")}
+        ${polyline(toPoints("heuristic_temp_c"), "#c1651a")}
+        ${polyline(toPoints("torch_temp_c"), "#0b9b74")}
+      `;
+    }
+
+    function renderCommunicationChart(modeMetrics) {
+      const svg = els.commChart;
+      const modes = [
+        { key: "raw_central", label: "Raw", color: "#2c6bed" },
+        { key: "aeo_summary", label: "Summary", color: "#0b9b74" },
+        { key: "fl_baseline", label: "FL", color: "#c1651a" }
+      ];
+      const width = 480;
+      const height = 260;
+      const padding = 32;
+      const values = modes.map((mode) => modeMetrics[mode.key]?.bytes_per_minute_per_room ?? 0);
+      const maxValue = Math.max(...values, 1);
+      const barWidth = 80;
+      svg.innerHTML = modes.map((mode, index) => {
+        const value = modeMetrics[mode.key]?.bytes_per_minute_per_room ?? 0;
+        const barHeight = ((height - padding * 2) * value) / maxValue;
+        const x = 60 + index * 130;
+        const y = height - padding - barHeight;
+        return `
+          <rect x="${x}" y="${y}" width="${barWidth}" height="${barHeight}" fill="${mode.color}" rx="4" />
+          <text x="${x + barWidth / 2}" y="${height - 10}" text-anchor="middle" fill="#607089" font-size="12">${mode.label}</text>
+          <text x="${x + barWidth / 2}" y="${Math.max(y - 8, 16)}" text-anchor="middle" fill="#162033" font-size="12">${formatNumber(value, 1)}</text>
+        `;
+      }).join("");
+    }
+
+    async function refreshTrace() {
+      if (!state.currentRunId || !els.roomSelector.value) return;
+      const mode = els.traceMode.value;
+      const payload = await fetchJson(`/api/runs/${state.currentRunId}/rooms/${els.roomSelector.value}/trace?mode=${mode}`);
+      renderTraceChart(payload.points);
+    }
+
+    async function refreshSnapshot() {
+      if (!state.currentRunId) return;
+      const snapshot = await fetchJson(`/api/runs/${state.currentRunId}/snapshot`);
+      els.runId.textContent = snapshot.run_id;
+      els.runStatus.textContent = snapshot.status;
+      els.simMinutes.textContent = `${formatNumber(snapshot.simulated_minutes, 1)} min`;
+      if (snapshot.error) {
+        setMessage(snapshot.error);
+      }
+      els.roomGrid.innerHTML = snapshot.rooms.map(roomCard).join("");
+      updateRoomSelector(snapshot.rooms);
+      updateMetrics(snapshot.metrics);
+      updateComparisonTable(snapshot.metrics);
+      await refreshTrace();
+    }
+
+    async function startRun() {
+      setMessage("Starting new experiment run...");
+      const snapshot = await postJson("/api/runs", payloadFromForm());
+      state.currentRunId = snapshot.run_id;
+      els.runId.textContent = snapshot.run_id;
+      await refreshSnapshot();
+      setMessage("Run started. The dashboard will keep polling for updates.");
+    }
+
+    async function pauseRun() {
+      if (!state.currentRunId) return;
+      await postJson(`/api/runs/${state.currentRunId}/pause`);
+      setMessage("Run paused.");
+      await refreshSnapshot();
+    }
+
+    async function resumeRun() {
+      if (!state.currentRunId) return;
+      await postJson(`/api/runs/${state.currentRunId}/resume`);
+      setMessage("Run resumed.");
+      await refreshSnapshot();
+    }
+
+    document.getElementById("start-btn").addEventListener("click", () => startRun().catch((error) => setMessage(error.message)));
+    document.getElementById("pause-btn").addEventListener("click", () => pauseRun().catch((error) => setMessage(error.message)));
+    document.getElementById("resume-btn").addEventListener("click", () => resumeRun().catch((error) => setMessage(error.message)));
+    els.roomSelector.addEventListener("change", () => refreshTrace().catch((error) => setMessage(error.message)));
+    els.traceMode.addEventListener("change", () => refreshTrace().catch((error) => setMessage(error.message)));
+
+    state.pollTimer = window.setInterval(() => {
+      refreshSnapshot().catch((error) => setMessage(error.message));
+    }, 1000);
+
+    if (state.currentRunId) {
+      refreshSnapshot().catch((error) => setMessage(error.message));
+    }
+  </script>
+</body>
+</html>
