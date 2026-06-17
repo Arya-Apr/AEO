@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import time
 from typing import TypedDict
 
 from langgraph.graph import END, StateGraph
 
 from app.agents.policy import RoomPolicyAgent
-from app.models import HeaterCommand, RoomSummary
+from app.models import CoolingCommand, RoomSummary
 
 
 class OrchestratorState(TypedDict, total=False):
@@ -13,10 +14,20 @@ class OrchestratorState(TypedDict, total=False):
     summaries: list[RoomSummary]
     previous_commands: dict[str, bool]
     building_context: dict[str, int]
-    commands: list[HeaterCommand]
+    commands: list[CoolingCommand]
 
 
 class AEOOrchestratorGraph:
+    """
+    Two-node LangGraph orchestrator for cooling control.
+
+    Node 1 — aggregate_context: count occupied/hot/cold rooms across the building.
+    Node 2 — decide_commands:   apply a cooling budget, prioritise occupied-hot rooms.
+
+    The orchestrator operates on AEO summaries only (never raw sensor data),
+    making data minimisation a first-class runtime objective.
+    """
+
     def __init__(self, target_temp_c: float) -> None:
         self.policy = RoomPolicyAgent(target_temp_c=target_temp_c)
         builder = StateGraph(OrchestratorState)
@@ -30,9 +41,9 @@ class AEOOrchestratorGraph:
     def _aggregate_context(self, state: OrchestratorState) -> OrchestratorState:
         summaries = state["summaries"]
         context = {
-            "occupied_count": sum(summary.occupancy for summary in summaries),
-            "cold_count": sum(summary.temp_state == "cold" for summary in summaries),
-            "hot_count": sum(summary.temp_state == "hot" for summary in summaries),
+            "occupied_count": sum(s.occupancy for s in summaries),
+            "hot_count": sum(s.temp_state == "hot" for s in summaries),
+            "cold_count": sum(s.temp_state == "cold" for s in summaries),
             "room_count": len(summaries),
         }
         return {"building_context": context}
@@ -41,40 +52,41 @@ class AEOOrchestratorGraph:
         summaries = state["summaries"]
         previous = state["previous_commands"]
         context = state["building_context"]
-        desired: list[tuple[float, HeaterCommand]] = []
-        keep_off: list[HeaterCommand] = []
+        desired: list[tuple[float, CoolingCommand]] = []
+        keep_off: list[CoolingCommand] = []
 
         for summary in summaries:
             decision = self.policy.decide_from_summary(
                 summary,
-                previous_heater_on=previous.get(summary.room_id, False),
+                previous_cooler_on=previous.get(summary.room_id, False),
             )
             command = self.policy.as_command(summary.room_id, summary.step, decision)
-            if decision.heater_on:
+            if decision.cooler_on:
                 desired.append((decision.priority, command))
             else:
                 keep_off.append(command)
 
+        # Budget: prioritise occupied-hot rooms; cap to avoid overloading the system
         budget = min(
             context["room_count"],
-            max(2, context["occupied_count"] + max(1, context["cold_count"] // 2)),
+            max(2, context["occupied_count"] + max(1, context["hot_count"] // 2)),
         )
         desired.sort(key=lambda item: item[0], reverse=True)
-        approved_ids = {command.room_id for _, command in desired[:budget]}
+        approved_ids = {cmd.room_id for _, cmd in desired[:budget]}
 
-        commands: list[HeaterCommand] = []
-        for _, command in desired:
-            heater_on = command.room_id in approved_ids
+        commands: list[CoolingCommand] = []
+        for _, cmd in desired:
+            active = cmd.room_id in approved_ids
             commands.append(
-                HeaterCommand(
-                    room_id=command.room_id,
-                    step=command.step,
-                    heater_on=heater_on,
-                    reason=command.reason if heater_on else "budget_limited",
+                CoolingCommand(
+                    room_id=cmd.room_id,
+                    step=cmd.step,
+                    cooler_on=active,
+                    reason=cmd.reason if active else "budget_limited",
                 )
             )
         commands.extend(keep_off)
-        commands.sort(key=lambda item: item.room_id)
+        commands.sort(key=lambda c: c.room_id)
         return {"commands": commands}
 
     def run_step(
@@ -82,7 +94,9 @@ class AEOOrchestratorGraph:
         step: int,
         summaries: list[RoomSummary],
         previous_commands: dict[str, bool],
-    ) -> list[HeaterCommand]:
+    ) -> tuple[list[CoolingCommand], float]:
+        """Returns (commands, latency_ms)."""
+        t0 = time.perf_counter()
         result = self.graph.invoke(
             {
                 "step": step,
@@ -90,4 +104,5 @@ class AEOOrchestratorGraph:
                 "previous_commands": previous_commands,
             }
         )
-        return result["commands"]
+        latency_ms = (time.perf_counter() - t0) * 1000.0
+        return result["commands"], latency_ms

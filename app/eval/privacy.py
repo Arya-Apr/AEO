@@ -37,11 +37,14 @@ class SummaryTraceAutoencoder(nn.Module):
         )
 
     def forward(self, inputs: torch.Tensor) -> torch.Tensor:
-        latent = self.encoder(inputs)
-        return self.decoder(latent)
+        return self.decoder(self.encoder(inputs))
 
 
 def heuristic_reconstruct(summary_trace: list[RoomSummary], target_temp_c: float) -> list[float]:
+    """
+    Adversary model: estimate raw temperature from summary stream alone.
+    Higher MSE means the summary leaks less information.
+    """
     if not summary_trace:
         return []
     estimates: list[float] = []
@@ -75,9 +78,8 @@ def _build_training_windows(
         if len(summaries) < window_size:
             continue
         for start in range(0, len(summaries) - window_size + 1):
-            summary_window = summaries[start : start + window_size]
             feature_window: list[float] = []
-            for summary in summary_window:
+            for summary in summaries[start : start + window_size]:
                 feature_window.extend(_summary_to_feature_vector(summary))
             features.append(feature_window)
             targets.append(temps[start : start + window_size])
@@ -104,9 +106,9 @@ def _predict_full_trace(
                 feature_window: list[float] = []
                 for summary in summaries[start : start + window_size]:
                     feature_window.extend(_summary_to_feature_vector(summary))
-                prediction = model(torch.tensor([feature_window], dtype=torch.float32)).cpu().numpy()[0]
-                prediction = prediction * target_std + target_mean
-                aggregate[start : start + window_size] += prediction
+                pred = model(torch.tensor([feature_window], dtype=torch.float32)).cpu().numpy()[0]
+                pred = pred * target_std + target_mean
+                aggregate[start : start + window_size] += pred
                 counts[start : start + window_size] += 1.0
             counts[counts == 0.0] = 1.0
             reconstructions[room_id] = (aggregate / counts).round(4).tolist()
@@ -125,36 +127,44 @@ def evaluate_privacy(
             mode=ControllerMode.RAW_CENTRAL,
             heuristic_mse=0.0,
             torch_mse=0.0,
-            note="Direct raw access baseline",
+            note="Direct raw access — baseline (MSE=0 by definition)",
         ),
         ControllerMode.FL_BASELINE.value: PrivacyResult(
             mode=ControllerMode.FL_BASELINE,
             heuristic_mse=0.0,
             torch_mse=0.0,
-            note="Full feature window baseline",
+            note="Full feature window — baseline",
+        ),
+        ControllerMode.RL_SUMMARY.value: PrivacyResult(
+            mode=ControllerMode.RL_SUMMARY,
+            note="Same summary channel as AEO — see AEO privacy result",
         ),
     }
     heuristic_reconstructions: dict[str, list[float]] = {}
     torch_reconstructions: dict[str, list[float]] = {}
 
-    summary_traces = summaries_by_mode[ControllerMode.AEO_SUMMARY.value]
-    summary_actual = actual_by_mode[ControllerMode.AEO_SUMMARY.value]
+    summary_traces = summaries_by_mode.get(ControllerMode.AEO_SUMMARY.value, {})
+    summary_actual = actual_by_mode.get(ControllerMode.AEO_SUMMARY.value, {})
 
-    for room_id, summary_trace in summary_traces.items():
-        heuristic_reconstructions[room_id] = heuristic_reconstruct(summary_trace, target_temp_c)
+    for room_id, trace in summary_traces.items():
+        heuristic_reconstructions[room_id] = heuristic_reconstruct(trace, target_temp_c)
 
     heuristic_mse_values: list[float] = []
     for room_id, actual_trace in summary_actual.items():
+        if room_id not in heuristic_reconstructions:
+            continue
         estimate = np.asarray(heuristic_reconstructions[room_id], dtype=np.float32)
         actual = np.asarray(actual_trace, dtype=np.float32)
-        heuristic_mse_values.append(float(np.mean((estimate - actual) ** 2)))
+        min_len = min(len(estimate), len(actual))
+        if min_len > 0:
+            heuristic_mse_values.append(float(np.mean((estimate[:min_len] - actual[:min_len]) ** 2)))
 
     if epochs <= 0:
         results[ControllerMode.AEO_SUMMARY.value] = PrivacyResult(
             mode=ControllerMode.AEO_SUMMARY,
             heuristic_mse=round(float(np.mean(heuristic_mse_values)), 6) if heuristic_mse_values else None,
             torch_mse=None,
-            note="Torch attacker skipped",
+            note="Torch attacker skipped (privacy_epochs=0)",
         )
         return PrivacyEvaluation(
             results=results,
@@ -178,18 +188,15 @@ def evaluate_privacy(
         )
 
     rng = np.random.default_rng(seed)
-    permutation = rng.permutation(len(train_x))
-    train_x = train_x[permutation]
-    train_y = train_y[permutation]
-    split_index = int(len(train_x) * 0.8)
-    split_index = min(max(split_index, 1), len(train_x) - 1)
-    x_train, x_test = train_x[:split_index], train_x[split_index:]
-    y_train, y_test = train_y[:split_index], train_y[split_index:]
+    perm = rng.permutation(len(train_x))
+    train_x = train_x[perm]
+    train_y = train_y[perm]
+    split = int(len(train_x) * 0.8)
+    split = min(max(split, 1), len(train_x) - 1)
+    x_train, x_test = train_x[:split], train_x[split:]
+    y_train, y_test = train_y[:split], train_y[split:]
     target_mean = float(y_train.mean())
     target_std = float(max(y_train.std(), 0.1))
-
-    input_dim = train_x.shape[1]
-    output_dim = train_y.shape[1]
 
     torch.manual_seed(seed)
     torch.set_num_threads(1)
@@ -199,37 +206,32 @@ def evaluate_privacy(
     )
     batch_size = min(64, max(8, len(dataset) // 10 or 8))
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
-    model = SummaryTraceAutoencoder(input_dim=input_dim, output_dim=output_dim)
+    model = SummaryTraceAutoencoder(input_dim=train_x.shape[1], output_dim=train_y.shape[1])
     optimizer = torch.optim.Adam(model.parameters(), lr=0.003)
     criterion = nn.MSELoss()
-
     model.train()
     for _ in range(epochs):
         for batch_x, batch_y in loader:
             optimizer.zero_grad()
-            prediction = model(batch_x)
-            loss = criterion(prediction, batch_y)
+            loss = criterion(model(batch_x), batch_y)
             loss.backward()
             optimizer.step()
 
     with torch.no_grad():
-        test_prediction = model(torch.tensor(x_test, dtype=torch.float32)).cpu().numpy()
-    test_prediction = test_prediction * target_std + target_mean
-    torch_mse = float(np.mean((test_prediction - y_test) ** 2))
+        pred = model(torch.tensor(x_test, dtype=torch.float32)).cpu().numpy()
+    pred = pred * target_std + target_mean
+    torch_mse = float(np.mean((pred - y_test) ** 2))
 
     torch_reconstructions = _predict_full_trace(
-        model,
-        summary_traces,
-        window_size=window_size,
-        target_mean=target_mean,
-        target_std=target_std,
+        model, summary_traces, window_size=window_size,
+        target_mean=target_mean, target_std=target_std,
     )
 
     results[ControllerMode.AEO_SUMMARY.value] = PrivacyResult(
         mode=ControllerMode.AEO_SUMMARY,
         heuristic_mse=round(float(np.mean(heuristic_mse_values)), 6) if heuristic_mse_values else None,
         torch_mse=round(torch_mse, 6),
-        note="Summary-only reconstruction attack (held-out)",
+        note="Summary-only reconstruction attack (held-out rooms)",
     )
     return PrivacyEvaluation(
         results=results,

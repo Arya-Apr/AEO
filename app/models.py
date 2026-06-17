@@ -10,6 +10,12 @@ class ControllerMode(str, Enum):
     RAW_CENTRAL = "raw_central"
     AEO_SUMMARY = "aeo_summary"
     FL_BASELINE = "fl_baseline"
+    RL_SUMMARY = "rl_summary"
+
+
+class DataSource(str, Enum):
+    SYNTHETIC = "synthetic"
+    DATASET = "dataset"
 
 
 class RunStatus(str, Enum):
@@ -25,21 +31,22 @@ class RoomConfig(BaseModel):
     room_id: str
     initial_temp_c: float
     target_temp_c: float
-    thermal_loss_rate: float = 0.18
-    heater_gain_rate: float = 3.1
-    occupancy_heat_rate: float = 0.45
-    heater_power_kw: float = 1.6
+    thermal_loss_rate: float = 0.10
+    cooler_gain_rate: float = 1.2
+    occupancy_heat_rate: float = 0.35
+    cooler_power_kw: float = 2.5
 
 
 class RunConfig(BaseModel):
-    room_count: int = Field(default=8, ge=5, le=10)
-    duration_minutes: int = Field(default=360, ge=10, le=720)
-    step_seconds: int = Field(default=10, ge=5, le=60)
+    room_count: int = Field(default=5, ge=1, le=10)
+    duration_minutes: int = Field(default=1440, ge=10, le=10080)
+    step_seconds: int = Field(default=300, ge=60, le=3600)
     seed: int = Field(default=7, ge=0)
-    target_temp_c: float = Field(default=21.0, ge=16.0, le=25.0)
-    primary_mode: ControllerMode = ControllerMode.AEO_SUMMARY
+    target_temp_c: float = Field(default=25.0, ge=18.0, le=30.0)
+    primary_mode: ControllerMode = ControllerMode.RL_SUMMARY
     real_time_delay_ms: int = Field(default=5, ge=0, le=500)
     privacy_epochs: int = Field(default=18, ge=0, le=200)
+    data_source: DataSource = DataSource.DATASET
 
     @property
     def total_steps(self) -> int:
@@ -51,7 +58,7 @@ class RawRoomSignal(BaseModel):
     step: int
     temp_c: float
     occupied: bool
-    heater_on: bool
+    cooler_on: bool
     outdoor_temp_c: float
 
 
@@ -63,10 +70,10 @@ class RoomSummary(BaseModel):
     trend: Literal["warming", "steady", "cooling"]
 
 
-class HeaterCommand(BaseModel):
+class CoolingCommand(BaseModel):
     room_id: str
     step: int
-    heater_on: bool
+    cooler_on: bool
     reason: str
 
 
@@ -74,7 +81,7 @@ class RoomLiveState(BaseModel):
     room_id: str
     temp_c: float
     occupied: bool
-    heater_on: bool
+    cooler_on: bool
     temp_state: Literal["cold", "ok", "hot"]
     trend: Literal["warming", "steady", "cooling"]
     target_temp_c: float
@@ -88,6 +95,8 @@ class ModeMetrics(BaseModel):
     comfort_error_c: float
     energy_kwh: float
     fedavg_rounds: int = 0
+    aoi_mean_steps: float = 0.0
+    orchestration_latency_ms: float = 0.0
 
 
 class PrivacyResult(BaseModel):
@@ -100,6 +109,7 @@ class PrivacyResult(BaseModel):
 class ComparisonStats(BaseModel):
     summary_vs_raw_reduction_pct: float | None = None
     summary_vs_fl_reduction_pct: float | None = None
+    rl_vs_rule_comfort_delta_c: float | None = None
 
 
 class RunMetrics(BaseModel):
@@ -122,6 +132,8 @@ class RunSnapshot(BaseModel):
     rooms: list[RoomLiveState]
     metrics: RunMetrics
     available_modes: list[ControllerMode]
+    rl_model_loaded: bool = False
+    data_source: DataSource = DataSource.SYNTHETIC
     error: str | None = None
 
 
@@ -132,7 +144,7 @@ class RoomTracePoint(BaseModel):
     heuristic_temp_c: float | None = None
     torch_temp_c: float | None = None
     occupied: bool
-    heater_on: bool
+    cooler_on: bool
     temp_state: str
     trend: str
 

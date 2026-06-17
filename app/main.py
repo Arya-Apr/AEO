@@ -7,7 +7,7 @@ from fastapi.templating import Jinja2Templates
 from app.models import ControllerMode, RoomTraceResponse, RunConfig, RunMetrics, RunSnapshot
 from app.runtime import run_manager
 
-app = FastAPI(title="AEO Smart Room Control")
+app = FastAPI(title="AEO Smart Room Control — Cooling Edition")
 templates = Jinja2Templates(directory="app/web/templates")
 
 
